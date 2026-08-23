@@ -1,0 +1,108 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>JCMBpan</title>
+  <link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+  <header>
+    <h1 id="title">JCMBpan</h1>
+    <p id="status-bar">Disconnected</p>
+  </header>
+
+  <main>
+    <section class="panel connection-panel">
+      <h2>Connection</h2>
+      <div class="mode-row">
+        <label><input type="radio" name="mode" value="serial" checked> Serial</label>
+        <label><input type="radio" name="mode" value="tcp"> TCP</label>
+      </div>
+      <div class="serial-row">
+        <label for="serial-port">Port</label>
+        <select id="serial-port"></select>
+        <button type="button" id="refresh-ports">Refresh</button>
+      </div>
+      <div class="tcp-row hidden">
+        <label for="tcp-host">Host</label>
+        <input id="tcp-host" type="text" placeholder="192.168.1.1">
+        <label for="tcp-port">Port</label>
+        <input id="tcp-port" type="number" min="1" max="65535" value="5017">
+      </div>
+      <div class="btn-row">
+        <button type="button" id="connect-btn">Connect</button>
+        <button type="button" id="disconnect-btn" disabled>Disconnect</button>
+      </div>
+      <div class="options-row">
+        <label for="poll-hz">Update rate (Hz)</label>
+        <input id="poll-hz" type="number" min="1" max="20" value="1">
+        <label><input type="checkbox" id="debug-chk"> Debug</label>
+      </div>
+    </section>
+
+    <p id="connection-line" class="info-line">Serial port: not connected</p>
+    <p id="break-line" class="info-line hidden"></p>
+    <p id="debug-line" class="info-line hidden"></p>
+    <p id="receiver-line" class="info-line">Receiver: -</p>
+
+    <section class="display-panel">
+      <div id="lcd" class="lcd" aria-label="Receiver LCD">
+        <div class="lcd-row" data-row="0"></div>
+        <div class="lcd-row" data-row="1"></div>
+        <div class="lcd-row" data-row="2"></div>
+        <div class="lcd-row" data-row="3"></div>
+      </div>
+      <div class="softkeys">
+        <button type="button" class="softkey" data-softkey="0"></button>
+        <button type="button" class="softkey" data-softkey="1"></button>
+        <button type="button" class="softkey" data-softkey="2"></button>
+        <button type="button" class="softkey" data-softkey="3"></button>
+      </div>
+    </section>
+
+    <section class="key-row tabs-row">
+      <button type="button" data-key="76">Status</button>
+      <button type="button" data-key="77">Control</button>
+      <button type="button" data-key="74">AppFile</button>
+      <button type="button" data-key="75">SvInfo</button>
+    </section>
+
+    <section class="key-row function-row">
+      <button type="button" id="power-btn" data-key="27" title="May turn off or reboot the receiver">Power</button>
+      <button type="button" data-key="80">Next</button>
+      <button type="button" data-key="78">Modify</button>
+    </section>
+
+    <section class="key-row nav-row">
+      <button type="button" data-key="29">&lt;</button>
+      <button type="button" data-key="253">^</button>
+      <button type="button" data-key="254">v</button>
+      <button type="button" data-key="28">&gt;</button>
+      <button type="button" data-key="127">Clear</button>
+      <button type="button" data-key="13">Enter</button>
+      <button type="button" data-key="10">Next</button>
+    </section>
+
+    <section class="keypad">
+      <button type="button" data-key="48">0</button>
+      <button type="button" data-key="49">1</button>
+      <button type="button" data-key="50">2</button>
+      <button type="button" data-key="51">3</button>
+      <button type="button" data-key="52">4</button>
+      <button type="button" data-key="53">5</button>
+      <button type="button" data-key="54">6</button>
+      <button type="button" data-key="55">7</button>
+      <button type="button" data-key="56">8</button>
+      <button type="button" data-key="57">9</button>
+    </section>
+  </main>
+
+  <footer>
+    <span id="traffic">RX: 0  TX: 0</span>
+  </footer>
+
+  <div id="toast" class="toast hidden"></div>
+  <script src="/static/app.js"></script>
+</body>
+</html>

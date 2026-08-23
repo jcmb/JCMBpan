@@ -5,7 +5,7 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "JCMBpan"
 dynamic = ["version"]
-description = "Trimble WinPan-style remote front panel for GNSS receivers (macOS)"
+description = "Trimble WinPan-style remote front panel for GNSS receivers (macOS, Linux)"
 readme = "README.md"
 requires-python = ">=3.11"
 dependencies = [
@@ -15,6 +15,10 @@ dependencies = [
 
 [project.optional-dependencies]
 dev = ["pytest>=7.0"]
+web = [
+    "fastapi>=0.110",
+    "uvicorn[standard]>=0.27",
+]
 
 [project.scripts]
 JCMBpan = "JCMBpan.__main__:main"
@@ -25,6 +29,9 @@ version = { file = "VERSION" }
 
 [tool.setuptools.packages.find]
 where = ["src"]
+
+[tool.setuptools.package-data]
+"JCMBpan.web" = ["static/*"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

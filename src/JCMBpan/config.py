@@ -3,9 +3,10 @@
 from __future__ import annotations
 
 import json
-from pathlib import Path
 
-APP_DIR = Path.home() / "Library" / "Application Support" / "JCMBpan"
+from JCMBpan.paths import app_support_dir
+
+APP_DIR = app_support_dir()
 CONFIG_PATH = APP_DIR / "config.json"
 
 DEFAULTS = {
@@ -18,6 +19,8 @@ DEFAULTS = {
     "poll_retry_interval_s": 0.35,
     "poll_io_attempts": 1,
     "debug": False,
+    "web_host": "0.0.0.0",
+    "web_port": 7010,
     "break_duration": 0.25,
     "key_up": None,
     "key_down": None,

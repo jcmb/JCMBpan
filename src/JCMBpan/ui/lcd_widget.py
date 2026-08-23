@@ -3,10 +3,17 @@
 from __future__ import annotations
 
 from PySide6.QtCore import Qt, Signal
-from PySide6.QtGui import QColor, QFont, QFontMetrics, QPainter, QPen
+from PySide6.QtGui import QColor, QFont, QFontDatabase, QFontMetrics, QPainter, QPen
 from PySide6.QtWidgets import QGridLayout, QPushButton, QWidget
 
 from JCMBpan.protocol.scrdump import SCREEN_COLS, SCREEN_ROWS, ScreenDump
+
+
+def _monospace_font(point_size: int) -> QFont:
+    font = QFontDatabase.systemFont(QFontDatabase.SystemFont.FixedFont)
+    font.setPointSize(point_size)
+    font.setStyleHint(QFont.StyleHint.Monospace)
+    return font
 
 
 class LcdWidget(QWidget):
@@ -23,9 +30,7 @@ class LcdWidget(QWidget):
         self._char_w = 8
         self._char_h = 16
         self.setMinimumSize(520, 120)
-        font = QFont("Menlo", 12)
-        font.setStyleHint(QFont.StyleHint.Monospace)
-        self.setFont(font)
+        self.setFont(_monospace_font(12))
         self._update_font_metrics()
 
     def set_screen(self, screen: ScreenDump | None) -> None:
@@ -46,8 +51,7 @@ class LcdWidget(QWidget):
         best_w, best_h = self._char_w, self._char_h
 
         for pt in range(48, 6, -1):
-            font = QFont("Menlo", pt)
-            font.setStyleHint(QFont.StyleHint.Monospace)
+            font = _monospace_font(pt)
             fm = QFontMetrics(font)
             char_w = max(fm.horizontalAdvance("M"), fm.horizontalAdvance("W"), 1)
             char_h = fm.height()

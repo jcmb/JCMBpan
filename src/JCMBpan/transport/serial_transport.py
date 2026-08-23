@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import sys
+
 import serial
 from serial.tools import list_ports
 
@@ -13,13 +15,15 @@ __all__ = ["SerialTransport", "PortInUseError", "list_serial_ports"]
 
 def list_serial_ports() -> list[tuple[str, str]]:
     """Return (device, description) pairs, preferring cu.* on macOS."""
+    all_ports = list(list_ports.comports())
+    devices = {p.device for p in all_ports}
     ports: list[tuple[str, str]] = []
-    for p in list_ports.comports():
+    for p in all_ports:
         device = p.device
-        if device.startswith("/dev/tty.") and f"/dev/cu.{device[10:]}" in [
-            x.device for x in list_ports.comports()
-        ]:
-            continue
+        if sys.platform == "darwin" and device.startswith("/dev/tty."):
+            cu = f"/dev/cu.{device[10:]}"
+            if cu in devices:
+                continue
         desc = p.description or device
         if p.manufacturer:
             desc = f"{desc} ({p.manufacturer})"

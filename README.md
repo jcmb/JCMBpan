@@ -1,23 +1,29 @@
 # JCMBpan
 
-Trimble WinPan-style remote front panel for GNSS receivers on macOS.
+Trimble WinPan-style remote front panel for GNSS receivers on **macOS** and **Linux**.
 
 Uses Data Collector format packets: **6Fh/6Eh** (break/identity), **82h** (screen dump), **81h** (key press).
 
 ## Install
 
 ```bash
-cd /Users/gkirk/Documents/GitHub/JCMBpan
+cd jcmbpan
 python3 -m venv .venv
 source .venv/bin/activate
 pip install -e ".[dev]"
+```
+
+For the browser UI (remote access):
+
+```bash
+pip install -e ".[dev,web]"
 ```
 
 If `JCMBpan` is not found after moving the repo, reinstall:
 
 ```bash
 source .venv/bin/activate
-pip install -e ".[dev]"
+pip install -e ".[dev,web]"
 ```
 
 Or use the launcher (creates/repairs the venv automatically):
@@ -26,7 +32,7 @@ Or use the launcher (creates/repairs the venv automatically):
 ./run.sh
 ```
 
-## Run GUI
+## Run GUI (desktop)
 
 ```bash
 JCMBpan
@@ -35,48 +41,66 @@ JCMBpan
 python -m JCMBpan --debug
 ```
 
-## CLI probe (headless)
+On Linux you need PySide6 platform libraries (Qt). For a headless or remote machine, use **web mode** instead.
 
-Install the package first (creates `JCMBpan-probe` on your PATH inside the venv):
+## Run web UI (remote browser access)
+
+Install web extras, then start the server:
 
 ```bash
-pip install -e ".[dev]"
+pip install -e ".[web]"
+JCMBpan --web
+python -m JCMBpan --web --host 0.0.0.0 --port 7010
 ```
 
-Then run via any of:
+Open `http://<host>:7010/` from any browser on the network. The page mirrors the desktop panel: LCD, keypad, soft keys, connect/disconnect, and poll rate.
+
+**Security:** default bind address is `0.0.0.0` (all interfaces). Anyone who can reach the port can operate the receiver. Use only on trusted networks, or bind to `127.0.0.1` and put a VPN or reverse proxy in front.
+
+```bash
+JCMBpan --web --host 127.0.0.1 --port 7010
+```
+
+## CLI probe (headless)
 
 ```bash
 JCMBpan-probe --list-ports
-JCMBpan-probe --serial /dev/cu.usbserial-1410
+JCMBpan-probe --serial /dev/ttyUSB0
 JCMBpan-probe --serial /dev/cu.usbserial-1410 --debug
 JCMBpan-probe --tcp 192.168.1.50:5017 --poll 1
-JCMBpan-probe --serial /dev/cu.usbserial-1410 --key 0x0D
-./probe.sh --serial /dev/cu.usbserial-1410 --debug
+JCMBpan-probe --serial /dev/ttyUSB0 --key 0x0D
+./probe.sh --serial /dev/ttyUSB0 --debug
 python -m JCMBpan.tools.cli_probe --list-ports
 ```
 
-`--debug` logs each 0x82 screen-dump request and how many 0x82 reply frames arrive (stderr).
+On macOS, serial ports are usually `/dev/cu.*`. On Linux, `/dev/ttyUSB*` or `/dev/ttyACM*`.
 
-## Debug mode (GUI)
+## Debug mode
 
 ```bash
 ./run.sh --debug
+JCMBpan --web --debug
 ```
 
-Or check **Debug** in the Connection panel (or set `"debug": true` in config). Reconnect to see lines like:
+Or enable **Debug** in the UI (or set `"debug": true` in config). Reconnect to see lines like:
 
 `[debug] 0x82 sent -> 2 x 0x82 frame(s), valid=yes, rx=1234 tx=56`
 
-That shows whether the receiver sends multiple 0x82 replies to one request.
-
 ## Config
 
-`~/Library/Application Support/JCMBpan/config.json`
+| Platform | Path |
+|----------|------|
+| macOS | `~/Library/Application Support/JCMBpan/config.json` |
+| Linux | `~/.config/JCMBpan/config.json` (or `$XDG_CONFIG_HOME/JCMBpan/config.json`) |
 
-Optional key overrides (normally not needed — up/down use official IDs 0xFD / 0xFE):
+Optional settings:
 
 ```json
 {
+  "poll_hz": 1,
+  "debug": false,
+  "web_host": "0.0.0.0",
+  "web_port": 7010,
   "key_up": 253,
   "key_down": 254,
   "key_next": 10
@@ -84,3 +108,9 @@ Optional key overrides (normally not needed — up/down use official IDs 0xFD / 
 ```
 
 `key_next` is not in the official KEYSIM table. Values are decimal or use CLI hex style when testing with `JCMBpan-probe --key 0x1E`.
+
+## Linux notes
+
+- Add your user to the `dialout` group (Debian/Ubuntu) if serial permission is denied.
+- Only one JCMBpan instance can open a given serial port (file lock under the config directory).
+- Desktop GUI requires a display; web mode does not.

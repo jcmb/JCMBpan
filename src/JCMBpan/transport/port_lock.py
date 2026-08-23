@@ -5,9 +5,12 @@ from __future__ import annotations
 import fcntl
 import os
 import re
+import sys
 from pathlib import Path
 
-LOCK_DIR = Path.home() / "Library" / "Application Support" / "JCMBpan" / "locks"
+from JCMBpan.paths import lock_dir
+
+LOCK_DIR = lock_dir()
 
 
 class PortInUseError(OSError):
@@ -33,6 +36,8 @@ class PortLock:
     def acquire(self) -> None:
         if self._held:
             return
+        if sys.platform == "win32":
+            raise OSError("Exclusive serial port locking is not supported on Windows")
         LOCK_DIR.mkdir(parents=True, exist_ok=True)
         fd = os.open(self._path, os.O_CREAT | os.O_RDWR, 0o644)
         try:
