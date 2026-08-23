@@ -10,6 +10,7 @@ Uses Data Collector format packets: **6Fh/6Eh** (break/identity), **82h** (scree
 cd jcmbpan
 python3 -m venv .venv
 source .venv/bin/activate
+python -m pip install -U pip setuptools wheel
 pip install -e ".[dev]"
 ```
 
@@ -17,6 +18,12 @@ For the browser UI (remote access):
 
 ```bash
 pip install -e ".[dev,web]"
+```
+
+On older Linux pip, if editable install fails, upgrade pip first (as above) or use:
+
+```bash
+pip install ".[dev,web]"
 ```
 
 If `JCMBpan` is not found after moving the repo, reinstall:
