@@ -12,6 +12,7 @@
   --lcd-cursor-fg: #143014;
   --danger: #ff6b6b;
   --traffic-active: #7cff7c;
+  --softkey-width: 4.5rem;
   font-family: system-ui, -apple-system, Segoe UI, sans-serif;
 }
 
@@ -35,10 +36,21 @@ header h1 {
   font-size: 1.35rem;
 }
 
+.header-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+}
+
+.header-bar #disconnect-btn {
+  flex-shrink: 0;
+}
+
 #status-bar {
   margin: 0.25rem 0 0;
   color: var(--muted);
-  font-size: 0.95rem;
+  font-size: 0.9rem;
 }
 
 .panel {
@@ -90,6 +102,7 @@ button {
 }
 
 button:hover:not(:disabled) { background: #444; }
+button:active:not(:disabled) { background: #555; }
 button:disabled { opacity: 0.5; cursor: default; }
 
 .info-line {
@@ -100,27 +113,63 @@ button:disabled { opacity: 0.5; cursor: default; }
 }
 
 .display-panel {
-  display: grid;
-  grid-template-columns: 1fr 52px;
-  gap: 6px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-height: clamp(7rem, 24vw, 13rem);
   margin: 0.75rem 0;
+  width: 100%;
 }
 
-.lcd {
+.display-row {
+  flex: 1 1 0;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) var(--softkey-width);
+  gap: 10px;
+  align-items: stretch;
+  min-height: 0;
+}
+
+.lcd-segment {
   background: var(--lcd-bg);
-  border: 1px solid #2a5a2a;
-  border-radius: 4px;
-  padding: 8px;
-  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-  font-size: clamp(0.65rem, 2.2vw, 0.95rem);
-  line-height: 1.35;
-  min-height: 6.5rem;
-  overflow-x: auto;
+  border-left: 1px solid #2a5a2a;
+  border-right: 1px solid #2a5a2a;
+  color: var(--lcd-fg);
+  display: flex;
+  align-items: center;
+  padding: 0 8px;
+  min-width: 0;
+  overflow: hidden;
+}
+
+.display-row:first-child .lcd-segment {
+  border-top: 1px solid #2a5a2a;
+  border-top-left-radius: 4px;
+  border-top-right-radius: 4px;
+}
+
+.display-row:last-child .lcd-segment {
+  border-bottom: 1px solid #2a5a2a;
+  border-bottom-left-radius: 4px;
+  border-bottom-right-radius: 4px;
 }
 
 .lcd-row {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  line-height: 1;
   white-space: pre;
   letter-spacing: 0;
+}
+
+.lcd-probe {
+  position: absolute;
+  visibility: hidden;
+  pointer-events: none;
+  white-space: pre;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  line-height: 1;
+  left: 0;
+  top: 0;
 }
 
 .lcd-char.cursor {
@@ -128,34 +177,101 @@ button:disabled { opacity: 0.5; cursor: default; }
   color: var(--lcd-cursor-fg);
 }
 
-.softkeys {
-  display: grid;
-  grid-template-rows: repeat(4, 1fr);
-  gap: 0;
-}
-
 .softkey {
-  min-height: 28px;
-  padding: 0;
+  min-height: 0;
+  height: 100%;
+  padding: 0.35rem 0.5rem;
+  border: 1px solid #5a5a5a;
+  border-radius: 8px;
+  background: linear-gradient(180deg, #454545 0%, #333 100%);
+  box-shadow: 0 2px 4px rgba(0, 0, 0, 0.35);
+  cursor: pointer;
 }
 
-.key-row, .keypad {
+.softkey:hover:not(:disabled) {
+  background: linear-gradient(180deg, #525252 0%, #3a3a3a 100%);
+}
+
+.softkey:active:not(:disabled) {
+  background: #2a2a2a;
+  box-shadow: inset 0 2px 4px rgba(0, 0, 0, 0.4);
+  transform: translateY(1px);
+}
+
+.key-row {
   display: flex;
   flex-wrap: wrap;
   gap: 0.35rem;
   margin-bottom: 0.5rem;
 }
 
-.keypad {
-  display: grid;
+/* Numeric keypad: hidden on desktop, shown on phone/tablet via body.touch-ui */
+.keypad.touch-only {
+  display: none;
   grid-template-columns: repeat(3, minmax(56px, 1fr));
-  max-width: 240px;
+  gap: 0.5rem;
+  max-width: 280px;
+  margin-bottom: 0.5rem;
+}
+
+body.touch-ui .keypad.touch-only {
+  display: grid;
+}
+
+body.touch-ui .keypad.touch-only button {
+  min-height: 3rem;
+  font-size: 1.15rem;
+  padding: 0.75rem;
 }
 
 footer {
   border-top: 1px solid var(--border);
   color: var(--muted);
   font-size: 0.9rem;
+  display: flex;
+  justify-content: space-between;
+  gap: 1rem;
+  align-items: center;
+  flex-wrap: wrap;
+}
+
+.footer-options {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem 0.75rem;
+  align-items: center;
+}
+
+.footer-options label {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+}
+
+body.connected #connection-panel {
+  display: none;
+}
+
+body.connected #disconnect-btn:not(.hidden) {
+  display: inline-block;
+}
+
+body.disconnected #session-ui {
+  display: none;
+}
+
+body.connected #session-ui {
+  display: block !important;
+}
+
+body:not(.debug-mode) .debug-only {
+  display: none !important;
+}
+
+.version-tag {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 0.85rem;
+  color: var(--accent);
 }
 
 #traffic.active { color: var(--traffic-active); }
@@ -173,7 +289,20 @@ footer {
   z-index: 20;
 }
 
+/* Keep softkeys beside LCD on narrow viewports; shrink LCD text instead of stacking */
 @media (max-width: 640px) {
-  .display-panel { grid-template-columns: 1fr; }
-  .softkeys { grid-template-columns: repeat(4, 1fr); grid-template-rows: auto; }
+  :root {
+    --softkey-width: 3.25rem;
+  }
+
+  .softkey {
+    padding: 0.35rem 0.25rem;
+    border-radius: 6px;
+  }
+}
+
+@media (max-width: 400px) {
+  :root {
+    --softkey-width: 2.75rem;
+  }
 }

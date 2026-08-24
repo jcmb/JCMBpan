@@ -8,7 +8,7 @@ from JCMBpan.transport.base import Transport
 
 
 class TcpTransport(Transport):
-    def __init__(self, host: str, port: int, timeout: float = 2.0) -> None:
+    def __init__(self, host: str, port: int, timeout: float = 5.0) -> None:
         self.host = host
         self.port = port
         self.timeout = timeout

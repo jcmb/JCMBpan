@@ -3,10 +3,8 @@ const SOFTKEY_IDS = [0x41, 0x42, 0x43, 0x44];
 const els = {
   title: document.getElementById("title"),
   statusBar: document.getElementById("status-bar"),
-  connectionLine: document.getElementById("connection-line"),
   breakLine: document.getElementById("break-line"),
   debugLine: document.getElementById("debug-line"),
-  receiverLine: document.getElementById("receiver-line"),
   traffic: document.getElementById("traffic"),
   toast: document.getElementById("toast"),
   serialPort: document.getElementById("serial-port"),
@@ -16,20 +14,83 @@ const els = {
   debugChk: document.getElementById("debug-chk"),
   connectBtn: document.getElementById("connect-btn"),
   disconnectBtn: document.getElementById("disconnect-btn"),
+  powerBtn: document.getElementById("power-btn"),
   refreshPorts: document.getElementById("refresh-ports"),
   serialRow: document.querySelector(".serial-row"),
   tcpRow: document.querySelector(".tcp-row"),
+  sessionUi: document.getElementById("session-ui"),
+  lcdPanel: document.getElementById("lcd"),
   lcdRows: [...document.querySelectorAll(".lcd-row")],
 };
 
 let connected = false;
-let ws = null;
+let debugMode = false;
+let eventSource = null;
 let trafficTimer = null;
+let suppressReceiverKeysUntil = 0;
+
+const APP_TITLE_BASE = document.getElementById("title")?.textContent?.trim() || "JCMBpan";
+
+function suppressReceiverKeys(ms = 300) {
+  suppressReceiverKeysUntil = Date.now() + ms;
+}
+
+function receiverKeysSuppressed() {
+  return Date.now() < suppressReceiverKeysUntil;
+}
+
+function isTouchUi() {
+  const coarse = window.matchMedia("(hover: none) and (pointer: coarse)").matches;
+  const shortSide = Math.min(window.innerWidth, window.innerHeight);
+  const tabletLike = navigator.maxTouchPoints > 0 && shortSide <= 900;
+  return coarse || tabletLike;
+}
+
+function updateDeviceUi() {
+  document.body.classList.toggle("touch-ui", isTouchUi());
+}
+
+function setDebugMode(enabled) {
+  debugMode = !!enabled;
+  document.body.classList.toggle("debug-mode", debugMode);
+}
+
+function setConnectedUi(isConnected) {
+  connected = !!isConnected;
+  document.body.classList.toggle("connected", connected);
+  document.body.classList.toggle("disconnected", !connected);
+  els.disconnectBtn.classList.toggle("hidden", !connected);
+  if (els.sessionUi) {
+    els.sessionUi.classList.toggle("hidden", !connected);
+  }
+  if (connected) {
+    requestAnimationFrame(() => fitLcdScale());
+  }
+}
+
+window.addEventListener("resize", () => {
+  updateDeviceUi();
+  fitLcdScale();
+});
+window.addEventListener("orientationchange", () => {
+  updateDeviceUi();
+  fitLcdScale();
+});
+updateDeviceUi();
+
+const lcdEl = document.getElementById("lcd");
+if (lcdEl && typeof ResizeObserver !== "undefined") {
+  new ResizeObserver(() => fitLcdScale()).observe(lcdEl);
+}
 
 async function api(path, options = {}) {
+  const headers = { ...(options.headers || {}) };
+  if (options.body !== undefined) {
+    headers["Content-Type"] = "application/json";
+  }
   const res = await fetch(path, {
-    headers: { "Content-Type": "application/json" },
     ...options,
+    headers,
   });
   const data = await res.json().catch(() => ({}));
   if (!res.ok) {
@@ -67,16 +128,65 @@ function setConnectionControls(enabled) {
   els.connectBtn.disabled = !enabled;
 }
 
+const LCD_COLS = 40;
+const LCD_ROWS = 4;
+
+function fitLcdScale() {
+  const panel = els.lcdPanel;
+  if (!panel || !connected) return;
+
+  const firstRow = panel.querySelector(".display-row");
+  const segment = firstRow?.querySelector(".lcd-segment");
+  if (!firstRow || !segment) return;
+
+  const segStyle = getComputedStyle(segment);
+  const padX = parseFloat(segStyle.paddingLeft) + parseFloat(segStyle.paddingRight);
+  const availW = segment.clientWidth - padX;
+  const rowHeight = firstRow.clientHeight;
+  if (availW <= 0 || rowHeight <= 0) return;
+
+  let probe = panel.querySelector(".lcd-probe");
+  if (!probe) {
+    probe = document.createElement("div");
+    probe.className = "lcd-row lcd-probe";
+    probe.setAttribute("aria-hidden", "true");
+    probe.textContent = "M".repeat(LCD_COLS);
+    panel.appendChild(probe);
+  }
+
+  let best = 10;
+  for (let size = 64; size >= 8; size -= 1) {
+    els.lcdRows.forEach((row) => {
+      row.style.fontSize = `${size}px`;
+    });
+    probe.style.fontSize = `${size}px`;
+    const probeRect = probe.getBoundingClientRect();
+    const charW = probeRect.width / LCD_COLS;
+    const textRowH = probeRect.height;
+    if (charW * LCD_COLS <= availW && textRowH <= rowHeight) {
+      best = size;
+      break;
+    }
+  }
+  els.lcdRows.forEach((row) => {
+    row.style.fontSize = `${best}px`;
+  });
+}
+
 function renderScreen(screen) {
-  if (!screen || !screen.lines) {
-    els.lcdRows.forEach((row) => { row.textContent = "Not connected"; });
+  if (!connected) {
     return;
   }
-  for (let r = 0; r < 4; r += 1) {
+  if (!screen || !screen.lines) {
+    els.lcdRows.forEach((row) => { row.textContent = ""; });
+    fitLcdScale();
+    return;
+  }
+  for (let r = 0; r < LCD_ROWS; r += 1) {
     const row = els.lcdRows[r];
     row.textContent = "";
-    const line = (screen.lines[r] || "").padEnd(40, " ");
-    for (let c = 0; c < 40; c += 1) {
+    const line = (screen.lines[r] || "").padEnd(LCD_COLS, " ");
+    for (let c = 0; c < LCD_COLS; c += 1) {
       const span = document.createElement("span");
       span.textContent = line[c];
       span.className = "lcd-char";
@@ -86,81 +196,83 @@ function renderScreen(screen) {
       row.appendChild(span);
     }
   }
-}
-
-function formatReceiver(identity, operationalBaud) {
-  if (!identity) return "Receiver: -";
-  const parts = [
-    identity.product || "Unknown",
-    identity.version ? `v${identity.version.split(",")[0]}` : "",
-    identity.serial_number ? `S/N ${identity.serial_number}` : "",
-    identity.receiver_port_label || "",
-    identity.supports_dcol ? "DCOL" : "",
-    operationalBaud ? `${operationalBaud} baud` : "",
-  ].filter(Boolean);
-  return `Receiver: ${parts.join(" | ")}`;
+  fitLcdScale();
 }
 
 function formatBreak(identity) {
-  if (!identity) return "";
-  const parts = [];
-  if (identity.receiver_port_label) {
-    parts.push(`Receiver port: ${identity.receiver_port_label}`);
-  }
-  if (identity.raw_text) {
-    parts.push(`Break: ${identity.raw_text}`);
-  }
-  return parts.join(" | ");
+  if (!identity || !identity.raw_text) return "";
+  return identity.raw_text;
 }
 
-function formatConnectionLine(state) {
-  if (!state.connected) return "Serial port: not connected";
-  let line = state.is_serial ? `Host ${state.connection_desc}` : `TCP ${state.connection_desc}`;
+function formatPageTitle(state) {
+  const bits = [APP_TITLE_BASE];
+  if (state.connecting && state.connection_desc) {
+    bits.push(`Connecting ${state.connection_desc}`);
+    return bits.join(" | ");
+  }
+  if (!state.connected) {
+    bits.push("Disconnected");
+    return bits.join(" | ");
+  }
+  if (state.connection_desc) {
+    bits.push(state.is_serial ? `Host ${state.connection_desc}` : `TCP ${state.connection_desc}`);
+  }
   if (state.identity && state.identity.receiver_port_label) {
-    line += ` -> receiver ${state.identity.receiver_port_label}`;
+    bits.push(state.identity.receiver_port_label);
   }
   if (state.is_serial && state.operational_baud) {
-    line += ` @ ${state.operational_baud} baud`;
+    bits.push(`${state.operational_baud} baud`);
   }
-  return line;
+  if (state.poll_hz) {
+    bits.push(`${state.poll_hz} Hz`);
+  }
+  return bits.join(" | ");
 }
 
 function applyState(state) {
-  connected = !!state.connected;
-  els.statusBar.textContent = state.status || "Disconnected";
-  els.connectionLine.textContent = formatConnectionLine(state);
-  els.receiverLine.textContent = formatReceiver(state.identity, state.operational_baud);
+  setConnectedUi(state.connected);
+  setDebugMode(state.debug || els.debugChk.checked);
 
-  const breakText = formatBreak(state.identity);
-  els.breakLine.textContent = breakText;
-  els.breakLine.classList.toggle("hidden", !breakText);
+  if (state.poll_hz !== undefined && document.activeElement !== els.pollHz) {
+    els.pollHz.value = state.poll_hz;
+  }
+  if (state.debug !== undefined && document.activeElement !== els.debugChk) {
+    els.debugChk.checked = !!state.debug;
+    setDebugMode(els.debugChk.checked);
+  }
 
-  if (state.debug || els.debugChk.checked) {
+  if (debugMode) {
+    els.statusBar.textContent = state.status || "Disconnected";
+    els.statusBar.classList.remove("hidden");
+
+    const breakText = formatBreak(state.identity);
+    els.breakLine.textContent = breakText ? `Break: ${breakText}` : "";
+    els.breakLine.classList.toggle("hidden", !breakText);
+
     els.debugLine.textContent = state.debug_message || "";
     els.debugLine.classList.toggle("hidden", !state.debug_message);
+
+    els.traffic.textContent = `RX: ${state.bytes_rx}  TX: ${state.bytes_tx}`;
+    els.traffic.classList.remove("hidden");
+    els.traffic.classList.add("active");
+    clearTimeout(trafficTimer);
+    trafficTimer = setTimeout(() => els.traffic.classList.remove("active"), 250);
   } else {
+    els.statusBar.classList.add("hidden");
+    els.breakLine.classList.add("hidden");
     els.debugLine.classList.add("hidden");
+    els.traffic.classList.add("hidden");
   }
 
   renderScreen(state.screen);
-  els.traffic.textContent = `RX: ${state.bytes_rx}  TX: ${state.bytes_tx}`;
-  els.traffic.classList.add("active");
-  clearTimeout(trafficTimer);
-  trafficTimer = setTimeout(() => els.traffic.classList.remove("active"), 250);
-
-  els.disconnectBtn.disabled = !connected;
-  setConnectionControls(!connected);
+  setConnectionControls(!state.connected && !state.connecting);
 
   if (state.error) {
     showToast(state.error);
   }
 
-  const titleBits = ["JCMBpan"];
-  if (state.connected && state.connection_desc) {
-    titleBits.push(state.connection_desc);
-  }
-  document.title = titleBits.join(" | ");
-  els.title.textContent = titleBits[0];
+  document.title = formatPageTitle(state);
+  els.title.textContent = APP_TITLE_BASE;
 }
 
 async function loadPorts() {
@@ -185,6 +297,7 @@ async function loadConfig() {
   els.tcpPort.value = cfg.tcp_port || 5017;
   els.pollHz.value = cfg.poll_hz || 1;
   els.debugChk.checked = !!cfg.debug;
+  setDebugMode(els.debugChk.checked);
   setModeUi();
   await loadPorts();
   if (cfg.serial_port) {
@@ -192,44 +305,84 @@ async function loadConfig() {
   }
 }
 
-async function saveOptions() {
-  await api("/api/config", {
-    method: "POST",
-    body: JSON.stringify({
-      poll_hz: Number(els.pollHz.value),
-      debug: els.debugChk.checked,
-      connection_mode: selectedMode(),
-      serial_port: els.serialPort.value,
-      tcp_host: els.tcpHost.value.trim(),
-      tcp_port: Number(els.tcpPort.value),
-    }),
+async function savePollHz() {
+  const params = new URLSearchParams({
+    poll_hz: String(Number(els.pollHz.value)),
   });
+  const state = await api(`/api/config?${params.toString()}`, { method: "POST" });
+  applyState(state);
+}
+
+async function saveDebug() {
+  const params = new URLSearchParams({
+    debug: els.debugChk.checked ? "true" : "false",
+  });
+  const state = await api(`/api/config?${params.toString()}`, { method: "POST" });
+  applyState(state);
+}
+
+async function saveOptions() {
+  const params = new URLSearchParams({
+    poll_hz: String(Number(els.pollHz.value)),
+    debug: els.debugChk.checked ? "true" : "false",
+    connection_mode: selectedMode(),
+    tcp_host: els.tcpHost.value.trim(),
+    tcp_port: String(Number(els.tcpPort.value)),
+  });
+  const serial = els.serialPort.value;
+  if (serial) {
+    params.set("serial_port", serial);
+  }
+  await api(`/api/config?${params.toString()}`, { method: "POST" });
 }
 
 async function connect() {
-  await saveOptions();
-  const body = { mode: selectedMode() };
-  if (body.mode === "serial") {
-    body.serial_port = els.serialPort.value;
-    if (!body.serial_port) {
+  const mode = selectedMode();
+  const params = new URLSearchParams({ mode });
+  params.set("poll_hz", String(Number(els.pollHz.value)));
+
+  if (mode === "serial") {
+    const serialPort = els.serialPort.value;
+    if (!serialPort) {
       showToast("Select a serial port.");
       return;
     }
+    params.set("serial_port", serialPort);
   } else {
-    body.tcp_host = els.tcpHost.value.trim();
-    body.tcp_port = Number(els.tcpPort.value);
+    const host = els.tcpHost.value.trim();
+    const port = Number(els.tcpPort.value);
+    if (!host) {
+      showToast("Enter a TCP host.");
+      return;
+    }
+    if (!Number.isFinite(port) || port < 1 || port > 65535) {
+      showToast("Enter a valid TCP port (1-65535).");
+      return;
+    }
+    params.set("tcp_host", host);
+    params.set("tcp_port", String(port));
   }
+
+  document.title = formatPageTitle({
+    connecting: true,
+    connection_desc: mode === "serial" ? params.get("serial_port") : `${params.get("tcp_host")}:${params.get("tcp_port")}`,
+  });
+  els.connectBtn.disabled = true;
+
   try {
-    const state = await api("/api/connect", { method: "POST", body: JSON.stringify(body) });
+    await saveOptions();
+    const state = await api(`/api/connect?${params.toString()}`, { method: "POST" });
     applyState(state);
   } catch (err) {
     showToast(err.message);
+    document.title = formatPageTitle({ connected: false });
+    setConnectionControls(true);
   }
 }
 
 async function disconnect() {
   try {
-    const data = await api("/api/disconnect", { method: "POST", body: "{}" });
+    const data = await api("/api/disconnect", { method: "POST" });
     applyState(data.state);
   } catch (err) {
     showToast(err.message);
@@ -239,10 +392,7 @@ async function disconnect() {
 async function sendKey(keyId) {
   if (!connected) return;
   try {
-    const state = await api("/api/key", {
-      method: "POST",
-      body: JSON.stringify({ key_id: keyId }),
-    });
+    const state = await api(`/api/key?key_id=${keyId}`, { method: "POST" });
     applyState(state);
   } catch (err) {
     showToast(err.message);
@@ -251,31 +401,41 @@ async function sendKey(keyId) {
 
 async function sendPower() {
   if (!connected) return;
-  if (!window.confirm(
-    "Send POWER to the receiver?\n\nThis may turn the unit off or reboot it."
-  )) {
+  suppressReceiverKeys(500);
+  const ok = window.confirm(
+    "Send POWER to the receiver?\n\nThis may turn off or reboot it."
+  );
+  suppressReceiverKeys(350);
+  if (!ok) {
+    els.powerBtn?.blur();
     return;
   }
   try {
-    const data = await api("/api/power", { method: "POST", body: "{}" });
+    const data = await api("/api/power", { method: "POST" });
     applyState(data.state);
   } catch (err) {
     showToast(err.message);
   }
 }
 
-function connectWebSocket() {
-  const scheme = window.location.protocol === "https:" ? "wss" : "ws";
-  ws = new WebSocket(`${scheme}://${window.location.host}/ws`);
-  ws.onmessage = (event) => {
+function handleEventMessage(event) {
+  try {
     const msg = JSON.parse(event.data);
     if (msg.snapshot) {
       applyState(msg.snapshot);
     }
-  };
-  ws.onclose = () => {
-    setTimeout(connectWebSocket, 1500);
-  };
+  } catch {
+    // ignore malformed events
+  }
+}
+
+function connectEvents() {
+  if (eventSource) {
+    eventSource.close();
+    eventSource = null;
+  }
+  eventSource = new EventSource("/api/events");
+  eventSource.onmessage = handleEventMessage;
 }
 
 document.querySelectorAll('input[name="mode"]').forEach((el) => {
@@ -285,17 +445,13 @@ document.querySelectorAll('input[name="mode"]').forEach((el) => {
 els.refreshPorts.addEventListener("click", () => loadPorts().catch((err) => showToast(err.message)));
 els.connectBtn.addEventListener("click", () => connect());
 els.disconnectBtn.addEventListener("click", () => disconnect());
-els.pollHz.addEventListener("change", () => saveOptions().catch((err) => showToast(err.message)));
-els.debugChk.addEventListener("change", () => saveOptions().catch((err) => showToast(err.message)));
+els.pollHz.addEventListener("change", () => savePollHz().catch((err) => showToast(err.message)));
+els.pollHz.addEventListener("input", () => savePollHz().catch((err) => showToast(err.message)));
+els.debugChk.addEventListener("change", () => saveDebug().catch((err) => showToast(err.message)));
 
 document.querySelectorAll("[data-key]").forEach((btn) => {
   btn.addEventListener("click", () => {
-    const keyId = Number(btn.dataset.key);
-    if (btn.id === "power-btn") {
-      sendPower();
-    } else {
-      sendKey(keyId);
-    }
+    sendKey(Number(btn.dataset.key));
   });
 });
 
@@ -306,8 +462,12 @@ document.querySelectorAll(".softkey").forEach((btn) => {
   });
 });
 
+els.powerBtn?.addEventListener("click", () => sendPower());
+
 document.addEventListener("keydown", (event) => {
-  if (event.target.matches("input, select, textarea")) return;
+  if (receiverKeysSuppressed()) return;
+  if (event.target.matches("input, select, textarea, button")) return;
+  if (event.repeat) return;
   if (event.key === "Enter") sendKey(13);
   else if (["Backspace", "Delete", "Escape"].includes(event.key)) sendKey(127);
   else if (event.key === "ArrowLeft") sendKey(29);
@@ -319,7 +479,10 @@ document.addEventListener("keydown", (event) => {
 
 loadConfig()
   .then(() => api("/api/state"))
-  .then(applyState)
+  .then((state) => {
+    applyState(state);
+    fitLcdScale();
+  })
   .catch((err) => showToast(err.message));
 
-connectWebSocket();
+connectEvents();

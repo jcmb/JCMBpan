@@ -68,6 +68,25 @@ Open `http://<host>:7010/` from any browser on the network. The page mirrors the
 JCMBpan --web --host 127.0.0.1 --port 7010
 ```
 
+If you put **nginx** (or similar) in front, disable buffering on the live-update stream (`/api/events` uses Server-Sent Events):
+
+```nginx
+location / {
+    proxy_pass http://127.0.0.1:7010;
+    proxy_http_version 1.1;
+    proxy_set_header Host $host;
+    proxy_buffering off;
+}
+
+location /api/events {
+    proxy_pass http://127.0.0.1:7010;
+    proxy_http_version 1.1;
+    proxy_set_header Host $host;
+    proxy_buffering off;
+    proxy_read_timeout 86400s;
+}
+```
+
 ## CLI probe (headless)
 
 ```bash

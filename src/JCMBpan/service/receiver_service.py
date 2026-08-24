@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import threading
+import time
 from collections.abc import Callable
 from typing import Any
 
@@ -73,6 +74,7 @@ class ReceiverService:
         self._status = "Disconnected"
         self._debug_message = ""
         self._error_message = ""
+        self._connecting = False
         self._apply_key_overrides(cfg)
 
     def subscribe(self, callback: EventCallback) -> None:
@@ -114,31 +116,37 @@ class ReceiverService:
         tcp_port: int | None = None,
     ) -> dict[str, Any]:
         cfg = load_config()
-        if poll_hz is not None:
-            self._poll_hz = max(1, min(20, poll_hz))
-            cfg["poll_hz"] = self._poll_hz
-        if debug is not None:
-            self._debug = debug
-            cfg["debug"] = debug
-            with self._lock:
+        with self._lock:
+            if poll_hz is not None:
+                self._poll_hz = max(1, min(20, poll_hz))
+                cfg["poll_hz"] = self._poll_hz
+                if self._session:
+                    self._session.set_poll_hz(self._poll_hz)
+            if debug is not None:
+                self._debug = debug
+                cfg["debug"] = debug
                 if self._session:
                     self._session.debug = debug
-        if connection_mode is not None:
-            cfg["connection_mode"] = connection_mode
-        if serial_port is not None:
-            cfg["serial_port"] = serial_port
-        if tcp_host is not None:
-            cfg["tcp_host"] = tcp_host
-        if tcp_port is not None:
-            cfg["tcp_port"] = tcp_port
+            if connection_mode is not None:
+                cfg["connection_mode"] = connection_mode
+            if serial_port is not None:
+                cfg["serial_port"] = serial_port
+            if tcp_host is not None:
+                cfg["tcp_host"] = tcp_host
+            if tcp_port is not None:
+                cfg["tcp_port"] = tcp_port
+            if poll_hz is not None and self._connected:
+                self._status = self._connection_status_locked()
         save_config(cfg)
-        self._emit("config", config=self.get_config())
-        return self.get_config()
+        snap = self.snapshot()
+        self._emit("config", config=self.get_config(), snapshot=snap)
+        return snap
 
     def snapshot(self) -> dict[str, Any]:
         with self._lock:
             return {
                 "connected": self._connected,
+                "connecting": self._connecting,
                 "is_serial": self._is_serial,
                 "connection_desc": self._connection_desc,
                 "operational_baud": self._operational_baud,
@@ -243,6 +251,9 @@ class ReceiverService:
         with self._lock:
             if self._connected:
                 raise RuntimeError("Already connected")
+            if self._connecting:
+                raise RuntimeError("Connection already in progress")
+            self._connecting = True
             self._suppress_errors = False
             self._link_lost = False
             self._poll_misses = 0
@@ -257,26 +268,31 @@ class ReceiverService:
                 debug=debug,
                 debug_log=self._on_debug_log,
                 on_identity=self._on_identity,
+                poll_hz=self._poll_hz,
             )
             self._session = session
 
+        identity: IdentityInfo | None = None
+        baud = 0
         try:
+            session = self._session
+            if session is None or self._suppress_errors:
+                return
+            if serial_mode:
+                identity = session.connect_serial()
+                baud = (
+                    transport.baudrate
+                    if isinstance(transport, SerialTransport)
+                    else session.info.operational_baud
+                )
+            else:
+                identity = session.connect_tcp()
+                baud = 0
+
+            if self._suppress_errors:
+                return
+
             with self._lock:
-                session = self._session
-                if session is None:
-                    return
-                if serial_mode:
-                    identity = session.connect_serial()
-                    baud = (
-                        transport.baudrate
-                        if isinstance(transport, SerialTransport)
-                        else session.info.operational_baud
-                    )
-                else:
-                    identity = session.connect_tcp()
-                    baud = 0
-                if self._suppress_errors:
-                    return
                 self._identity = identity
                 self._connected = True
                 self._operational_baud = baud
@@ -299,48 +315,75 @@ class ReceiverService:
                 message = self._format_message(str(exc))
             self._emit("error", message=message, snapshot=self.snapshot())
             raise RuntimeError(message) from exc
+        finally:
+            with self._lock:
+                self._connecting = False
 
     def _poll_loop(self) -> None:
-        interval = 1.0 / self._poll_hz
-        while not self._poll_stop.wait(interval):
+        while not self._poll_stop.is_set():
+            with self._lock:
+                hz = self._poll_hz
+            interval = max(0.05, 1.0 / hz)
+            deadline = time.monotonic() + interval
+            while not self._poll_stop.is_set():
+                remaining = deadline - time.monotonic()
+                if remaining <= 0:
+                    break
+                if self._poll_stop.wait(min(remaining, 0.05)):
+                    return
+                with self._lock:
+                    if self._poll_hz != hz:
+                        break
+            if self._poll_stop.is_set():
+                break
             self._poll_once()
 
     def _poll_once(self) -> None:
         emit = False
+        session = None
+        rx_before = 0
         with self._lock:
             if self._suppress_errors or self._link_lost or self._io_busy:
                 return
             if not self._session or self._session.state != ConnectionState.CONNECTED:
                 return
             self._io_busy = True
-            rx_before = self._session.bytes_rx
-            try:
-                screen = self._session.poll_screen()
-                if screen:
-                    self._poll_misses = 0
-                    self._screen = screen
-                    emit = True
-                self._sync_traffic_locked()
-            except ConnectionAborted:
-                return
-            except TimeoutError as exc:
+            session = self._session
+            rx_before = session.bytes_rx
+
+        screen = None
+        try:
+            screen = session.poll_screen()
+        except ConnectionAborted:
+            return
+        except TimeoutError as exc:
+            with self._lock:
                 self._poll_misses += 1
                 self._sync_traffic_locked()
                 detail = str(exc)
-                if self._session.bytes_rx == rx_before:
+                if session.bytes_rx == rx_before:
                     detail = f"{detail} (no data received from receiver)"
                 else:
                     detail = f"{detail} (data received, no valid 0x82 reply)"
                 if self._poll_misses >= self._poll_miss_limit:
                     self._handle_link_failure_locked(detail)
                     self._emit("connection_lost", message=detail, snapshot=self.snapshot())
-                    return
-            except Exception as exc:
+            return
+        except Exception as exc:
+            with self._lock:
                 self._handle_link_failure_locked(str(exc))
                 self._emit("connection_lost", message=str(exc), snapshot=self.snapshot())
-                return
-            finally:
+            return
+        finally:
+            with self._lock:
                 self._io_busy = False
+
+        with self._lock:
+            if screen:
+                self._poll_misses = 0
+                self._screen = screen
+                emit = True
+            self._sync_traffic_locked()
         if emit:
             self._emit("screen", snapshot=self.snapshot())
         elif self._bytes_rx or self._bytes_tx:

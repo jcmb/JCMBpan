@@ -38,6 +38,7 @@ class ReceiverWorker(QObject):
         cfg = load_config()
         self._poll_misses = 0
         self._poll_miss_limit = max(1, int(cfg.get("poll_miss_limit", 15)))
+        self._poll_hz = max(1, int(cfg.get("poll_hz", 1)))
 
         self.connect_requested.connect(self._do_connect)
         self.disconnect_requested.connect(self._do_disconnect)
@@ -47,6 +48,11 @@ class ReceiverWorker(QObject):
 
     def set_debug(self, enabled: bool) -> None:
         self._debug_enabled = enabled
+
+    def set_poll_hz(self, hz: int) -> None:
+        self._poll_hz = max(1, min(20, int(hz)))
+        if self._session:
+            self._session.set_poll_hz(self._poll_hz)
 
     @Slot()
     def shutdown(self) -> None:
@@ -69,6 +75,7 @@ class ReceiverWorker(QObject):
             debug=debug,
             debug_log=self.debug_message.emit if debug else None,
             on_identity=self.identity_received.emit,
+            poll_hz=self._poll_hz,
         )
         self.state_changed.emit(ConnectionState.CONNECTING.value)
         try:

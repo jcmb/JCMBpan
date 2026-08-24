@@ -332,6 +332,7 @@ class MainWindow(QMainWindow):
     @Slot(int)
     def _on_poll_hz_changed(self, hz: int) -> None:
         self._apply_poll_hz(hz)
+        self._worker.set_poll_hz(self._poll_hz)
         self._config["poll_hz"] = self._poll_hz
         save_config(self._config)
 

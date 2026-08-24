@@ -61,6 +61,7 @@ class ReceiverSession:
         debug: bool = False,
         debug_log: Callable[[str], None] | None = None,
         on_identity: Callable[[IdentityInfo], None] | None = None,
+        poll_hz: int = 1,
     ) -> None:
         self.transport = transport
         self.parser = PacketParser()
@@ -78,6 +79,16 @@ class ReceiverSession:
         self._on_identity = on_identity
         self._last_scrdump_reply_count = 0
         self._identity_ready = False
+        self._poll_hz = max(1, min(20, int(poll_hz)))
+
+    def set_poll_hz(self, hz: int) -> None:
+        self._poll_hz = max(1, min(20, int(hz)))
+        if self._is_tcp() and self.transport.is_open():
+            self.transport.set_read_timeout(self._tcp_read_timeout())
+
+    def _tcp_read_timeout(self) -> float:
+        """Per-read socket timeout; keep below one poll period."""
+        return max(0.05, min(0.15, 0.80 / self._poll_hz))
 
     @property
     def screen(self) -> ScreenDump | None:
@@ -181,7 +192,7 @@ class ReceiverSession:
             self.transport.flush()
             self.transport.set_read_timeout(0.5)
             self._write(build_breakreq())
-            packet = self._wait_for_packet(BREAKRET, timeout=2.0)
+            packet = self._wait_for_packet(BREAKRET, timeout=5.0)
             parsed = parse_identity_payload(extract_identity_bytes(packet.data))
 
             if not parsed.supports_dcol:
@@ -321,21 +332,25 @@ class ReceiverSession:
             baud = self.info.operational_baud or self.transport.baudrate
             self.transport.set_read_timeout(SerialTransport.read_timeout_for_baud(baud))
         elif isinstance(self.transport, TcpTransport):
-            self.transport.set_read_timeout(0.15)
+            self.transport.set_read_timeout(self._tcp_read_timeout())
 
     def _is_tcp(self) -> bool:
         return isinstance(self.transport, TcpTransport)
 
     def _poll_io_timeout(self) -> float:
-        """End-to-end wait for one SCRDUMP response (may span many reads)."""
+        """End-to-end wait for one SCRDUMP response; scale with requested poll rate."""
+        hz = self._poll_hz
+        # Leave headroom within each poll interval (loop sleep + processing).
+        budget = max(0.12, 0.92 / hz)
         if self._is_tcp():
-            return 1.0
+            return min(0.9, budget)
         baud = self.info.operational_baud
+        cap = 1.0
         if baud >= 115200:
-            return 0.65
-        if baud >= 38400:
-            return 0.85
-        return 1.0
+            cap = 0.65
+        elif baud >= 38400:
+            cap = 0.85
+        return min(cap, budget)
 
     def _connect_io_timeout(self) -> float:
         """Longer timeout while the link is still settling at connect."""
