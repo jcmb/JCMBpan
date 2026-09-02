@@ -239,16 +239,19 @@ def create_app(service: ReceiverService) -> Any:
                 LOG.info("Connecting serial %s", port)
                 await loop.run_in_executor(executor, lambda p=port: service.connect_serial(p))
             else:
-                host = optional_str(tcp_host) or ""
-                port_num = parse_int(tcp_port, "tcp_port", minimum=1, maximum=65535)
-                if not host:
-                    raise HTTPException(status_code=400, detail="tcp_host is required")
-                if port_num is None:
-                    raise HTTPException(status_code=400, detail="tcp_port is required")
+                host_arg = optional_str(tcp_host)
+                port_arg = parse_int(tcp_port, "tcp_port", minimum=1, maximum=65535)
+                try:
+                    host, port_num = service.resolve_tcp_endpoint(
+                        tcp_host=host_arg,
+                        tcp_port=port_arg,
+                    )
+                except ValueError as exc:
+                    raise HTTPException(status_code=400, detail=str(exc)) from exc
                 LOG.info("Connecting TCP %s:%s", host, port_num)
                 await loop.run_in_executor(
                     executor,
-                    lambda h=host, p=int(port_num): service.connect_tcp(h, p),
+                    lambda h=host, p=port_num: service.connect_tcp(h, p),
                 )
         except HTTPException:
             raise
@@ -290,16 +293,12 @@ def run_web(*, host: str | None = None, port: int | None = None, debug: bool = F
 
     import uvicorn
 
+    from JCMBpan.config import apply_runtime_defaults
+
     cfg = load_config()
     bind_host = host if host is not None else str(cfg.get("web_host", "0.0.0.0"))
     bind_port = port if port is not None else int(cfg.get("web_port", 7010))
-    if host is not None or port is not None:
-        merged = load_config()
-        if host is not None:
-            merged["web_host"] = bind_host
-        if port is not None:
-            merged["web_port"] = bind_port
-        save_config(merged)
+    apply_runtime_defaults(web_host=host, web_port=port)
 
     service = ReceiverService(debug=debug)
     app = create_app(service)

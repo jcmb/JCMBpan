@@ -91,6 +91,10 @@ input[type="text"], input[type="number"], select {
 #serial-port { min-width: 280px; flex: 1; }
 #tcp-host { flex: 1; min-width: 160px; }
 #tcp-port, #poll-hz { width: 5rem; }
+input.locked-default {
+  opacity: 0.85;
+  cursor: not-allowed;
+}
 
 button {
   background: #333;

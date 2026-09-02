@@ -7,7 +7,7 @@ import time
 from collections.abc import Callable
 from typing import Any
 
-from JCMBpan.config import load_config, save_config
+from JCMBpan.config import load_config, resolve_tcp_endpoint, save_config
 from JCMBpan.protocol import keysim
 from JCMBpan.protocol.breakreq import IdentityInfo
 from JCMBpan.protocol.keysim import KEY_POWER
@@ -101,9 +101,18 @@ class ReceiverService:
             "serial_port": cfg.get("serial_port", ""),
             "tcp_host": cfg.get("tcp_host", "192.168.1.1"),
             "tcp_port": int(cfg.get("tcp_port", 5017)),
+            "lock_tcp_defaults": bool(cfg.get("lock_tcp_defaults", False)),
             "poll_hz": self._poll_hz,
             "debug": self._debug,
         }
+
+    def resolve_tcp_endpoint(
+        self,
+        *,
+        tcp_host: str | None = None,
+        tcp_port: int | None = None,
+    ) -> tuple[str, int]:
+        return resolve_tcp_endpoint(tcp_host=tcp_host, tcp_port=tcp_port)
 
     def update_config(
         self,
@@ -131,10 +140,11 @@ class ReceiverService:
                 cfg["connection_mode"] = connection_mode
             if serial_port is not None:
                 cfg["serial_port"] = serial_port
-            if tcp_host is not None:
-                cfg["tcp_host"] = tcp_host
-            if tcp_port is not None:
-                cfg["tcp_port"] = tcp_port
+            if not cfg.get("lock_tcp_defaults"):
+                if tcp_host is not None:
+                    cfg["tcp_host"] = tcp_host
+                if tcp_port is not None:
+                    cfg["tcp_port"] = tcp_port
             if poll_hz is not None and self._connected:
                 self._status = self._connection_status_locked()
         save_config(cfg)

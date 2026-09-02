@@ -60,6 +60,18 @@ JCMBpan --web
 python -m JCMBpan --web --host 0.0.0.0 --port 7010
 ```
 
+Set the default receiver TCP address on the server (useful when the unit is behind a proxy and browsers should not change it):
+
+```bash
+JCMBpan --web \
+  --tcp-host 192.168.1.50 \
+  --tcp-port 5017 \
+  --connection-mode tcp \
+  --lock-tcp-defaults
+```
+
+Or edit `config.json` (see **Config** below).
+
 Open `http://<host>:7010/` from any browser on the network. The page mirrors the desktop panel: LCD, keypad, soft keys, connect/disconnect, and poll rate.
 
 **Security:** default bind address is `0.0.0.0` (all interfaces). Anyone who can reach the port can operate the receiver. Use only on trusted networks, or bind to `127.0.0.1` and put a VPN or reverse proxy in front.
@@ -123,6 +135,10 @@ Optional settings:
 
 ```json
 {
+  "connection_mode": "tcp",
+  "tcp_host": "192.168.1.50",
+  "tcp_port": 5017,
+  "lock_tcp_defaults": true,
   "poll_hz": 1,
   "debug": false,
   "web_host": "0.0.0.0",
@@ -132,6 +148,8 @@ Optional settings:
   "key_next": 10
 }
 ```
+
+`lock_tcp_defaults` keeps the web UI from changing `tcp_host` / `tcp_port`; connect uses those saved values. `connection_mode` can be `serial` or `tcp`.
 
 `key_next` is not in the official KEYSIM table. Values are decimal or use CLI hex style when testing with `JCMBpan-probe --key 0x1E`.
 

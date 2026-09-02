@@ -316,6 +316,9 @@ class MainWindow(QMainWindow):
             self._radio_tcp.setChecked(True)
         self._host_edit.setText(str(self._config.get("tcp_host", "")))
         self._port_edit.setText(str(self._config.get("tcp_port", 5017)))
+        locked_tcp = bool(self._config.get("lock_tcp_defaults"))
+        self._host_edit.setReadOnly(locked_tcp)
+        self._port_edit.setReadOnly(locked_tcp)
         hz = int(self._config.get("poll_hz", 1))
         self._poll_hz = hz
         self._poll_hz_spin.blockSignals(True)
@@ -456,11 +459,12 @@ class MainWindow(QMainWindow):
     def _save_config_from_ui(self) -> None:
         self._config["connection_mode"] = "serial" if self._radio_serial.isChecked() else "tcp"
         self._config["serial_port"] = self._port_combo.currentData() or ""
-        self._config["tcp_host"] = self._host_edit.text().strip()
-        try:
-            self._config["tcp_port"] = int(self._port_edit.text().strip())
-        except ValueError:
-            self._config["tcp_port"] = 5017
+        if not self._config.get("lock_tcp_defaults"):
+            self._config["tcp_host"] = self._host_edit.text().strip()
+            try:
+                self._config["tcp_port"] = int(self._port_edit.text().strip())
+            except ValueError:
+                self._config["tcp_port"] = 5017
         self._config["poll_hz"] = self._poll_hz_spin.value()
         self._config["debug"] = self._chk_debug.isChecked()
         save_config(self._config)
@@ -484,6 +488,12 @@ class MainWindow(QMainWindow):
                     tcp_port = int(self._port_edit.text().strip())
                 except ValueError:
                     QMessageBox.warning(self, "Connect", "Invalid TCP port.")
+                    return
+                if self._config.get("lock_tcp_defaults"):
+                    host = str(self._config.get("tcp_host", "")).strip()
+                    tcp_port = int(self._config.get("tcp_port", 5017))
+                elif not host:
+                    QMessageBox.warning(self, "Connect", "Enter a TCP host.")
                     return
                 connection_desc = f"{host}:{tcp_port}"
                 transport = TcpTransport(host, tcp_port)

@@ -25,6 +25,7 @@ const els = {
 
 let connected = false;
 let debugMode = false;
+let tcpDefaultsLocked = false;
 let eventSource = null;
 let trafficTimer = null;
 let suppressReceiverKeysUntil = 0;
@@ -117,14 +118,27 @@ function setModeUi() {
   els.tcpRow.classList.toggle("hidden", serial);
 }
 
+function setTcpFieldsLocked(locked) {
+  tcpDefaultsLocked = !!locked;
+  els.tcpHost.readOnly = tcpDefaultsLocked;
+  els.tcpPort.readOnly = tcpDefaultsLocked;
+  els.tcpHost.classList.toggle("locked-default", tcpDefaultsLocked);
+  els.tcpPort.classList.toggle("locked-default", tcpDefaultsLocked);
+}
+
 function setConnectionControls(enabled) {
   document.querySelectorAll('input[name="mode"]').forEach((el) => {
     el.disabled = !enabled;
   });
-  els.serialPort.disabled = !enabled || selectedMode() !== "serial";
-  els.refreshPorts.disabled = !enabled || selectedMode() !== "serial";
-  els.tcpHost.disabled = !enabled || selectedMode() === "serial";
-  els.tcpPort.disabled = !enabled || selectedMode() === "serial";
+  const serialMode = selectedMode() === "serial";
+  els.serialPort.disabled = !enabled || !serialMode;
+  els.refreshPorts.disabled = !enabled || !serialMode;
+  els.tcpHost.disabled = !enabled || serialMode;
+  els.tcpPort.disabled = !enabled || serialMode;
+  if (tcpDefaultsLocked && enabled && !serialMode) {
+    els.tcpHost.disabled = false;
+    els.tcpPort.disabled = false;
+  }
   els.connectBtn.disabled = !enabled;
 }
 
@@ -295,6 +309,7 @@ async function loadConfig() {
   document.querySelector(`input[name="mode"][value="${cfg.connection_mode}"]`).checked = true;
   els.tcpHost.value = cfg.tcp_host || "";
   els.tcpPort.value = cfg.tcp_port || 5017;
+  setTcpFieldsLocked(cfg.lock_tcp_defaults);
   els.pollHz.value = cfg.poll_hz || 1;
   els.debugChk.checked = !!cfg.debug;
   setDebugMode(els.debugChk.checked);
@@ -351,16 +366,22 @@ async function connect() {
   } else {
     const host = els.tcpHost.value.trim();
     const port = Number(els.tcpPort.value);
-    if (!host) {
-      showToast("Enter a TCP host.");
-      return;
+    if (!tcpDefaultsLocked) {
+      if (!host) {
+        showToast("Enter a TCP host.");
+        return;
+      }
+      if (!Number.isFinite(port) || port < 1 || port > 65535) {
+        showToast("Enter a valid TCP port (1-65535).");
+        return;
+      }
     }
-    if (!Number.isFinite(port) || port < 1 || port > 65535) {
-      showToast("Enter a valid TCP port (1-65535).");
-      return;
+    if (host) {
+      params.set("tcp_host", host);
     }
-    params.set("tcp_host", host);
-    params.set("tcp_port", String(port));
+    if (Number.isFinite(port) && port >= 1 && port <= 65535) {
+      params.set("tcp_port", String(port));
+    }
   }
 
   document.title = formatPageTitle({

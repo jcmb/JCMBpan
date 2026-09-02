@@ -29,7 +29,39 @@ def main(argv: list[str] | None = None) -> int:
         metavar="PORT",
         help="Web port (default: config web_port or 7010)",
     )
+    parser.add_argument(
+        "--tcp-host",
+        metavar="ADDR",
+        help="Default receiver TCP host (saved to config)",
+    )
+    parser.add_argument(
+        "--tcp-port",
+        type=int,
+        metavar="PORT",
+        help="Default receiver TCP port (saved to config)",
+    )
+    parser.add_argument(
+        "--connection-mode",
+        choices=["serial", "tcp"],
+        help="Default connection mode (saved to config)",
+    )
+    parser.add_argument(
+        "--lock-tcp-defaults",
+        action="store_true",
+        help="Use config TCP host/port only; web UI cannot change them",
+    )
     args = parser.parse_args(argv)
+
+    from JCMBpan.config import apply_runtime_defaults
+
+    apply_runtime_defaults(
+        tcp_host=args.tcp_host,
+        tcp_port=args.tcp_port,
+        connection_mode=args.connection_mode,
+        lock_tcp_defaults=True if args.lock_tcp_defaults else None,
+        web_host=args.host if args.web else None,
+        web_port=args.port if args.web else None,
+    )
 
     if args.web:
         from JCMBpan.web.server import run_web
