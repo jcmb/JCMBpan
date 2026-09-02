@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import signal
+
 from PySide6.QtCore import QMetaObject, Qt, QTimer, Slot
 from PySide6.QtGui import QAction, QKeySequence
 from PySide6.QtWidgets import (
@@ -32,6 +34,7 @@ from JCMBpan.protocol.scrdump import ScreenDump
 from JCMBpan.transport.base import Transport
 from JCMBpan.transport.serial_transport import SerialTransport, list_serial_ports
 from JCMBpan.transport.tcp_transport import TcpTransport
+from JCMBpan.ui.display import exit_if_gui_unavailable
 from JCMBpan.ui.lcd_widget import DisplayPanel
 from JCMBpan.ui.worker import ReceiverWorker, WorkerThread
 
@@ -710,10 +713,25 @@ class MainWindow(QMainWindow):
         super().closeEvent(event)
 
 
+def _install_signal_handlers(app: QApplication) -> None:
+    def _quit(*_args: object) -> None:
+        app.quit()
+
+    signal.signal(signal.SIGINT, _quit)
+    signal.signal(signal.SIGTERM, _quit)
+    # Let Python handle SIGINT/SIGTERM while Qt owns the main thread.
+    pulse = QTimer(app)
+    pulse.timeout.connect(lambda: None)
+    pulse.start(200)
+
+
 def run_app(*, debug: bool = False) -> None:
+    exit_if_gui_unavailable()
     app = QApplication.instance() or QApplication([])
+    exit_if_gui_unavailable(qt_platform_name=app.platformName())
     app.setApplicationName("JCMBpan")
     app.setOrganizationName("JCMB")
+    _install_signal_handlers(app)
     window = MainWindow(debug=debug)
     window.show()
     app.exec()

@@ -8,7 +8,9 @@ if [[ ! -d .venv ]]; then
 fi
 
 if [[ ! -x .venv/bin/JCMBpan-probe ]]; then
+  .venv/bin/python -m pip install -U pip setuptools wheel
   .venv/bin/pip install -e ".[dev]"
 fi
 
-exec .venv/bin/JCMBpan-probe "$@"
+export PYTHONPATH="${ROOT}/src${PYTHONPATH:+:$PYTHONPATH}"
+exec .venv/bin/python -m JCMBpan.tools.cli_probe "$@"
